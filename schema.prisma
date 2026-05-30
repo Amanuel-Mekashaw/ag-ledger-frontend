@@ -1,0 +1,253 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-1.1.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum CarStatus {
+  ACTIVE
+  INACTIVE
+  MAINTENANCE
+  SOLD
+}
+
+enum InsuranceStatus {
+  ACTIVE
+  EXPIRED
+  PENDING
+}
+
+enum TripStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ExpenseCategory {
+  FUEL
+  DRIVER_PAYMENT
+  LOADING
+  OFFLOADING
+  CUSTOMS
+  MAINTENANCE
+  TOLL
+  COMMISSION
+  OTHER
+}
+
+enum IncomeCategory {
+  TRIP_PAYMENT
+  BONUS
+  OTHER
+}
+
+//
+// USER & SECURITY
+//
+
+model User {
+  id           String        @id @default(cuid())
+  fullName     String
+  email        String        @unique
+  password     String
+  role         Role          @default(USER)
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  tokens       RefreshToken[]
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+//
+// CAR
+//
+
+model Car {
+  id           String          @id @default(cuid())
+  plateNumber  String          @unique
+  status       CarStatus       @default(ACTIVE)
+  note         String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  isDeleted    Boolean         @default(false)
+  deletedAt    DateTime?
+
+  trips        Trip[]
+  insurances   Insurance[]
+  expenses     Expense[]
+
+  @@index([plateNumber])
+  @@index([status])
+}
+
+//
+// INSURANCE
+//
+
+model Insurance {
+  id                 String          @id @default(cuid())
+  insuranceNumber    String          @unique
+  carId              String
+  car                Car             @relation(fields: [carId], references: [id], onDelete: Cascade)
+  providerName       String
+  policyNumber       String?
+  startDate          DateTime
+  expiryDate         DateTime
+  insuredAmount      Decimal?        @db.Decimal(14, 2)
+  files              File[]
+  status             InsuranceStatus @default(ACTIVE)
+  reminderBeforeDays Int?            @default(30)
+  note               String?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  isDeleted          Boolean         @default(false)
+  deletedAt          DateTime?
+
+  @@index([carId])
+  @@index([expiryDate])
+}
+
+// Insurance File
+
+model File {
+  id Int @id @default(autoincrement())
+
+  originalFileName String
+  path             String // path or object key (e.g. s3/minio)
+  mimeType         String
+  size             Int // bytes
+  createdAt DateTime @default(now())
+  isDeleted Boolean @default(false)
+
+  insurance Insurance? @relation(fields: [insuranceId], references: [id], onDelete: Cascade)
+  insuranceId String?
+
+  @@index([isDeleted])
+  @@index([insuranceId])
+}
+
+//
+// TRIP
+//
+
+model Trip {
+  id               String      @id @default(cuid())
+  tripNumber       String      @unique
+  carId            String
+  car              Car         @relation(fields: [carId], references: [id], onDelete: Restrict)
+  startLocation    String
+  destination      String
+  departureDate    DateTime?
+  arrivalDate      DateTime?
+  expectedIncome   Decimal?    @db.Decimal(14, 2)
+  totalIncome      Decimal     @default(0) @db.Decimal(14, 2)
+  totalExpense     Decimal     @default(0) @db.Decimal(14, 2)
+  netProfit        Decimal     @default(0) @db.Decimal(14, 2)
+  status           TripStatus  @default(PLANNED)
+  note             String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  isDeleted        Boolean     @default(false)
+  deletedAt        DateTime?
+
+  containers       Container[]
+  incomes          Income[]
+  expenses         Expense[]
+
+  @@index([tripNumber])
+  @@index([carId])
+  @@index([status])
+}
+
+//
+// CONTAINER
+//
+
+model Container {
+  id              String    @id @default(cuid())
+  tripId          String
+  trip            Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  containerNumber String
+  note            String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  isDeleted       Boolean   @default(false)
+  deletedAt       DateTime?
+
+  @@index([tripId])
+}
+
+//
+// INCOME
+//
+
+model Income {
+  id            String         @id @default(cuid())
+  tripId        String
+  trip          Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  category      IncomeCategory @default(TRIP_PAYMENT)
+  title         String?
+  amount        Decimal        @db.Decimal(14, 2)
+  paymentDate   DateTime
+  paymentMethod String?
+  referenceNumber String?
+  note          String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  isDeleted     Boolean        @default(false)
+  deletedAt     DateTime?
+
+  @@index([tripId])
+  @@index([paymentDate])
+}
+
+//
+// EXPENSE
+//
+
+model Expense {
+  id            String          @id @default(cuid())
+  tripId        String?
+  trip          Trip?           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  carId         String?
+  car           Car?            @relation(fields: [carId], references: [id], onDelete: SetNull)
+  category      ExpenseCategory
+  title         String
+  amount        Decimal         @db.Decimal(14, 2)
+  expenseDate   DateTime
+  paymentMethod String?
+  receiptUrl    String?
+  vendorName    String?
+  note          String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  isDeleted     Boolean         @default(false)
+  deletedAt     DateTime?
+
+  @@index([tripId])
+  @@index([carId])
+  @@index([category])
+  @@index([expenseDate])
+}
